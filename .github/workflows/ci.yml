@@ -1,8 +1,10 @@
 name: CI
 
-# push 到任意分支、以及发 PR 时都跑；也可以在 Actions 页面手动触发
+# push 到 main、以及发 PR 时都跑；也可以在 Actions 页面手动触发
+# push 只限 main：其他分支走 PR 触发，避免同一次改动跑两遍
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
