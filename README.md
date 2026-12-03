@@ -5,7 +5,7 @@ GitHub Actions CI 的最小示例。每次 push、发 PR，或者在 Actions 页
 | 任务 | 做什么 |
 |---|---|
 | PHP 语法检查 | 对所有 `.php` 文件执行 `php -l` |
-| 单元测试 | 在 PHP 8.3 和 8.4 上分别执行 `composer install` 和 `phpunit` |
+| 单元测试 | 在 PHP 8.4 上执行 `composer install` 和 `phpunit` |
 | Shell 脚本检查 | 对所有 `.sh` 文件执行 `bash -n` 和 `shellcheck` |
 
 ## 本地运行同样的检查
