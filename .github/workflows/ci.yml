@@ -1,0 +1,71 @@
+name: CI
+
+# push 到任意分支、以及发 PR 时都跑；也可以在 Actions 页面手动触发
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支连续 push 时，取消还没跑完的旧任务
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php-lint:
+    name: PHP 语法检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: php -l
+        run: |
+          # 有一个文件报错就让整个任务失败，并列出所有出错的文件
+          failed=0
+          while IFS= read -r -d '' f; do
+            php -l "$f" > /dev/null || { echo "::error file=$f::PHP 语法错误"; failed=1; }
+          done < <(find . -name '*.php' -not -path './vendor/*' -print0)
+          exit $failed
+
+  phpunit:
+    name: 单元测试 (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: bcmath
+          coverage: none
+      - name: 缓存 composer 依赖
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: composer-${{ matrix.php }}-${{ hashFiles('composer.lock') }}
+      - name: composer install
+        run: composer install --no-interaction --no-progress --prefer-dist
+      - name: phpunit
+        run: vendor/bin/phpunit
+
+  shell-check:
+    name: Shell 脚本检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n
+        run: |
+          failed=0
+          while IFS= read -r -d '' f; do
+            bash -n "$f" || { echo "::error file=$f::bash 语法错误"; failed=1; }
+          done < <(find . -name '*.sh' -not -path './vendor/*' -print0)
+          exit $failed
+      - name: shellcheck
+        # ubuntu-latest 自带 shellcheck；只报 warning 及以上，style 级别的建议不拦
+        run: find . -name '*.sh' -not -path './vendor/*' -print0 | xargs -0 -r shellcheck --severity=warning
