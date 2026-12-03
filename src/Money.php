@@ -14,7 +14,7 @@ final class Money
     /** 两数相加。 */
     public static function add(string $a, string $b): string
     {
-        return bcadd($a, $b, self::SCALE);
+        return bcadd($a, $b, self::SCALE2);
     }
 
     /**
