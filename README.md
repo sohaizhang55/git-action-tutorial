@@ -1,33 +1,63 @@
+**English** | [中文](README.zh.md)
+
 # git-action-tutorial
 
-学习 GitHub Actions CI/CD 的练习项目。用一个很小的 PHP 项目，练习 CI 检查、PR 流程，以及 Secrets 和 Variables 的用法。
+A practice project for learning GitHub Actions CI/CD. It uses a very small PHP project to practise CI checks, the PR workflow, and how to use Secrets and Variables.
 
 ## Workflows
 
-### CI：[.github/workflows/ci.yml](.github/workflows/ci.yml)
+### CI: [.github/workflows/ci.yml](.github/workflows/ci.yml)
 
-push 到 `main`、发 PR，或者在 Actions 页面手动触发时运行。3 个检查任务并行执行，互不影响：
+Runs on a push to `main`, when a PR is opened, or when triggered manually from the Actions page. The 3 check jobs run in parallel and do not affect each other:
 
-| 任务 | 做什么 |
+| Job | What it does |
 |---|---|
-| PHP 语法检查 | 对所有 `.php` 文件执行 `php -l` |
-| 单元测试 | 在 PHP 8.4 上执行 `composer install` 和 `phpunit` |
-| Shell 脚本检查 | 对所有 `.sh` 文件执行 `bash -n` 和 `shellcheck` |
+| `PHP 语法检查` (PHP syntax check) | Runs `php -l` on every `.php` file |
+| `单元测试` (unit tests) | Runs `composer install` and `phpunit` on PHP 8.4 |
+| `Shell 脚本检查` (shell script check) | Runs `bash -n` and `shellcheck` on every `.sh` file |
 
-### Secrets 和 Variables 演示：[.github/workflows/demo-secrets.yml](.github/workflows/demo-secrets.yml)
+### Release (CD): [.github/workflows/release.yml](.github/workflows/release.yml)
 
-在 Actions 页面手动触发（Run workflow）。打印两个 variable 的值，并验证 secret 能读取到，但在日志里会被遮成 `***`。
+Runs when a tag starting with `v` is pushed:
 
-运行前需要在 Settings → Secrets and variables → Actions 里添加：
+```bash
+git tag v1.1.0
+git push origin v1.1.0
+```
 
-| 类型 | 名称 |
+The 3 jobs run in sequence; if one fails, the ones after it do not run:
+
+| Job | What it does |
+|---|---|
+| `CI 检查` (CI checks) | Reuses all the checks from `ci.yml` directly (a `workflow_call` trigger was added to `ci.yml`) |
+| `打包并发布 Release` (package and publish Release) | Runs `composer install --no-dev`, packs the files needed at runtime, such as `src/` and `vendor/`, into `app-v1.1.0.zip`, then creates a GitHub Release with this zip attached |
+| `部署` (deploy) | Downloads the zip from the Release, uses [scripts/deploy.sh](scripts/deploy.sh) to deploy it to the `deploy-target/` directory on the runner (simulating a server), then runs a health check with the deployed code |
+
+Directory layout after deployment:
+
+```
+deploy-target/
+├── releases/
+│   └── app-v1.1.0/            each version is extracted into its own directory
+└── current -> releases/app-v1.1.0   symlink pointing to the version in use
+```
+
+The runner is destroyed when the job ends, so `deploy-target/` can only be seen in the logs. To deploy to a real server later, only the `部署` (deploy) job needs to change: run `deploy.sh` on the server over SSH.
+
+### Secrets and Variables demo: [.github/workflows/demo-secrets.yml](.github/workflows/demo-secrets.yml)
+
+Triggered manually from the Actions page (Run workflow). It prints the values of two variables and verifies that the secret can be read, but is masked as `***` in the logs.
+
+Before running it, add the following under Settings → Secrets and variables → Actions:
+
+| Type | Name |
 |---|---|
 | Secret | `DEMO_SECRET` |
-| Variable | `DEMO_VARIABLE_1`、`DEMO_VARIABLE_2` |
+| Variable | `DEMO_VARIABLE_1`, `DEMO_VARIABLE_2` |
 
-## 本地运行同样的检查
+## Run the same checks locally
 
-需要 PHP 8.4（带 bcmath 扩展）和 Composer。
+Requires PHP 8.4 (with the bcmath extension) and Composer.
 
 ```bash
 composer install
@@ -36,15 +66,16 @@ find . -name '*.php' -not -path './vendor/*' -exec php -l {} \;
 find . -name '*.sh' -not -path './vendor/*' -exec bash -n {} \;
 ```
 
-## 故意让 CI 失败看看
+## Break CI on purpose to see what happens
 
-- 在 `src/Money.php` 里删掉一个分号 → 「PHP 语法检查」失败
-- 把 `tests/MoneyTest.php` 里的期望值 `'0.30000000'` 改成别的 → 「单元测试」失败
-- 在 `scripts/deploy.sh` 里删掉一个 `}` → 「Shell 脚本检查」失败
+- Delete a semicolon in `src/Money.php` → `PHP 语法检查` (PHP syntax check) fails
+- Change the expected value `'0.30000000'` in `tests/MoneyTest.php` to something else → `单元测试` (unit tests) fails
+- Delete a `}` in `scripts/deploy.sh` → `Shell 脚本检查` (shell script check) fails
 
-## 学习笔记
+## Study notes
 
-- **PR 流程**：从 `main` 开分支 → 提交并推送 → 发 PR → CI 通过后合并 → 删除分支 → 本地 `git checkout main && git pull`
-- **Secrets 和 Variables**：密钥放 Secrets，日志里自动遮住；不敏感的配置放 Variables，或者直接写在 yml 里。`if:` 里不能直接引用 `secrets.xxx`，要先放进 `env`
-- **tag 和 Release**：tag 是 Git 的功能，用来标记某个提交；Release 是 GitHub 的功能，建立在 tag 之上。只推送 tag 不会自动生成 Release
-- **CI 和 CD**：CI 负责检查代码，CD 负责发布和部署，CI 通过之后才执行 CD
+- **PR workflow**: create a branch from `main` → commit and push → open a PR → merge once CI passes → delete the branch → locally run `git checkout main && git pull`
+- **Secrets and Variables**: put sensitive values in Secrets, which are masked automatically in the logs; put non-sensitive config in Variables, or write it directly in the yml. `secrets.xxx` cannot be referenced directly in `if:`; put it into `env` first
+- **Tags and Releases**: a tag is a Git feature that marks a specific commit; a Release is a GitHub feature built on top of a tag. Pushing a tag alone does not create a Release automatically
+- **CI and CD**: CI checks the code, CD handles release and deployment; CD only runs after CI passes
+- **Reusing workflows**: add `on: workflow_call` to the workflow being reused, and in the caller write `uses: ./.github/workflows/xxx.yml` in a job; then use `needs:` so later jobs wait for it to pass
